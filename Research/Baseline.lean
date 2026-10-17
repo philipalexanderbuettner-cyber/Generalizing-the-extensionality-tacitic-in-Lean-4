@@ -4,6 +4,7 @@ import Mathlib
 
 /-!This file is supposed to show different use cases for the
 ext tactic especially focusing on three cases
+
 1. Cases where ext works on its own e.g. identifies the relevant components
 and reduces the equalit to simpler goals
 
@@ -95,4 +96,5 @@ example (a b : Nat × Nat)
   · exact h₁
   · exact h₂
 
---The goal of this project is to create our own tatic gext (generalized extend) that works in all of these cases.
+/-!The goal of this project is to create our own tatic gext (generalized extend) that works
+in all of these cases.-/
