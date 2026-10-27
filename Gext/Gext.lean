@@ -1,41 +1,68 @@
 
+
 import Mathlib
 
 set_option linter.style.emptyLine false
 
-/-!
-Minimal implementation inspects the current goal and hypothesis and
-identifies whether it is an equality.
--/
-
 open Lean Elab Tactic Meta
 
+/-!
+  Inspect the current goal.
+  Inspect local hypotheses.
+  Recognize direct equalities.
+  Prepare for automatic selection of registered ext lemmas.
+
+  Only inspects expressions.
+  Doesnt modify the proofs state.
+-/
+private def inspectExpr (label : MessageData) (expr : Expr) :
+    TacticM Unit := do
+
+  let expr ← instantiateMVars expr
+
+  logInfo m!"{label}: {← ppExpr expr}"
+
+  match expr with
+  | .app (.app (.app (.const ``Eq _) ty) ls) rs =>
+      logInfo m!"Recognized equality"
+      logInfo m!"  Type:  {← ppExpr ty}"
+      logInfo m!"  Left:  {← ppExpr ls}"
+      logInfo m!"  Right: {← ppExpr rs}"
+  | _ =>
+      logInfo m!"Not a equality expression"
+
+private def inspectHypotheses : TacticM Unit := do
+  for decl in ← getLCtx do
+    if decl.isImplementationDetail then
+      continue
+
+    inspectExpr
+      m!"Hypothesis {decl.userName}"
+      decl.type
+
+private def inspectGoal : TacticM Unit := do
+  let target ← getMainTarget
+  inspectExpr "Current goal" target
 
 elab "gext" : tactic => withMainContext do
+  inspectHypotheses
+  inspectGoal
 
---getting the hypothesis
-  for decl in ← getLCtx do
-    if decl.isImplementationDetail then continue
-    let type ← instantiateMVars decl.type
-    logInfo m! "Hypothesis {decl.userName} : {← ppExpr type}"
-    match type with
-    | .app (.app (.app (.const ``Eq _) ty) ls) rs =>
-        logInfo m!"Equality in {← ppExpr ty} : {← ppExpr ls} = {← ppExpr rs}"
-    | _ =>
-        logInfo m!"The hypothesis not an equality"
---getting the goal
-  let target ← getMainTarget
 
-  logInfo m!"Current target: {← ppExpr target}"
+elab "gext" " at " h:ident : tactic => withMainContext do
+  let decl ← getLocalDeclFromUserName h.getId
+  inspectExpr m!"Hypothesis {decl.userName}" decl.type
 
-  match target with
-  | .app (.app (.app (.const ``Eq _) type) ls) rs =>
-      logInfo m!"Equality type: {← ppExpr type}"
-      logInfo m!"Left side: {← ppExpr ls}"
-      logInfo m!"Right side: {← ppExpr rs}"
-  | _ =>
-      logInfo "The goal is not an equality."
+--Test
+example (f g : Nat → Nat) (h : f ≠ g) :
+    ∃ x, f x ≠ g x := by
 
-example (f g : Nat → Nat) : f ≠  g := by
-  gext
-  sorry
+  gext at h
+
+  -- The transformation are still manual
+  rw [Ne] at h
+  rw [funext_iff] at h
+  push Not at h
+
+  obtain ⟨x, hx⟩ := h
+  exact ⟨x, hx⟩
