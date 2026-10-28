@@ -15,12 +15,10 @@ open Lean Elab Tactic Meta
   Only inspects expressions.
   Doesnt modify the proofs state.
 -/
-private def inspectExpr (label : MessageData) (expr : Expr) :
+partial def inspectExpr (label : MessageData) (expr : Expr) :
     TacticM Unit := do
 
   let expr ← instantiateMVars expr
-
-  logInfo m!"{label}: {← ppExpr expr}"
 
   match expr with
   | .app (.app (.app (.const ``Eq _) ty) ls) rs =>
@@ -28,8 +26,33 @@ private def inspectExpr (label : MessageData) (expr : Expr) :
       logInfo m!"  Type:  {← ppExpr ty}"
       logInfo m!"  Left:  {← ppExpr ls}"
       logInfo m!"  Right: {← ppExpr rs}"
+
+
+  | .app fn arg =>
+      inspectExpr label fn
+      inspectExpr label arg
+
+  | .lam _ ty body _ =>
+      inspectExpr label ty
+      inspectExpr label body
+
+  | .forallE _ ty body _ =>
+      inspectExpr label ty
+      inspectExpr label body
+
+  | .letE _ ty value body _ =>
+      inspectExpr label ty
+      inspectExpr label value
+      inspectExpr label body
+
+  | .mdata _ body =>
+      inspectExpr label body
+
+  | .proj _ _ body =>
+      inspectExpr label body
+
   | _ =>
-      logInfo m!"Not a equality expression"
+      pure ()
 
 private def inspectHypotheses : TacticM Unit := do
   for decl in ← getLCtx do
