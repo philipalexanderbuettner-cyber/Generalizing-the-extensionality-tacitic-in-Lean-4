@@ -1,5 +1,4 @@
 
-
 import Mathlib
 
 set_option linter.style.emptyLine false
@@ -15,77 +14,96 @@ open Lean Elab Tactic Meta
   Only inspects expressions.
   Doesnt modify the proofs state.
 -/
-partial def inspectExpr (label : MessageData) (expr : Expr) :
-    TacticM Unit := do
-
+partial def inspectExpr (expr : Expr) :
+    TacticM (Array (Expr × Expr × Expr)) := do
   let expr ← instantiateMVars expr
 
   match expr with
   | .app (.app (.app (.const ``Eq _) ty) ls) rs =>
-      logInfo m!"Recognized equality"
-      logInfo m!"  Type:  {← ppExpr ty}"
-      logInfo m!"  Left:  {← ppExpr ls}"
-      logInfo m!"  Right: {← ppExpr rs}"
+      logInfo m!"Recognized Equality"
+      logInfo m!"  Type : {← ppExpr ty}"
+      logInfo m!"  Left : {← ppExpr ls}"
+      logInfo m!"  Right : {← ppExpr rs}"
 
+      return #[(ty, ls, rs)]
 
   | .app fn arg =>
-      inspectExpr label fn
-      inspectExpr label arg
+      let foundFn ← inspectExpr fn
+      let foundArg ← inspectExpr arg
+      return foundFn ++ foundArg
 
   | .lam _ ty body _ =>
-      inspectExpr label ty
-      inspectExpr label body
+      let foundTy ← inspectExpr ty
+      let foundBody ← inspectExpr body
+      return foundTy ++ foundBody
 
   | .forallE _ ty body _ =>
-      inspectExpr label ty
-      inspectExpr label body
+      let foundTy ← inspectExpr ty
+      let foundBody ← inspectExpr body
+      return foundTy ++ foundBody
 
-  | .letE _ ty value body _ =>
-      inspectExpr label ty
-      inspectExpr label value
-      inspectExpr label body
+  | .letE _ ty val body _ =>
+      let foundTy ← inspectExpr ty
+      let foundVal ← inspectExpr val
+      let foundBody ← inspectExpr body
+      return foundTy ++ foundVal ++ foundBody
 
   | .mdata _ body =>
-      inspectExpr label body
+      inspectExpr body
 
   | .proj _ _ body =>
-      inspectExpr label body
+      inspectExpr body
 
   | _ =>
-      pure ()
+      return #[]
 
 private def inspectHypotheses : TacticM Unit := do
   for decl in ← getLCtx do
     if decl.isImplementationDetail then
       continue
 
-    inspectExpr
-      m!"Hypothesis {decl.userName}"
-      decl.type
+    logInfo m!"Inspecting hypothesis {decl.userName}"
+    let found ← inspectExpr decl.type
+    logInfo m!"  Found {found.size} equality/equalities in the hypothesis"
 
 private def inspectGoal : TacticM Unit := do
   let target ← getMainTarget
-  inspectExpr "Current goal" target
+
+  logInfo m!"Inspecting goal"
+
+  let found ← inspectExpr target
+
+  logInfo m!"Found {found.size} equality/equalities in the goal"
 
 elab "gext" : tactic => withMainContext do
-  inspectHypotheses
-  inspectGoal
-
+  evalTactic (← `(tactic| ext))
 
 elab "gext" " at " h:ident : tactic => withMainContext do
-  let decl ← getLocalDeclFromUserName h.getId
-  inspectExpr m!"Hypothesis {decl.userName}" decl.type
+  let hName := h.getId
+  let decl ← getLocalDeclFromUserName hName
+  let found ← inspectExpr decl.type
+  logInfo m!"Found {found.size} equalities in hypothesis {hName}"
 
---Test
+  evalTactic (← `(tactic| rw [Ne] at $h:ident))
+  evalTactic (← `(tactic| rw [funext_iff] at $h:ident))
+  evalTactic (← `(tactic| push Not at $h:ident))
+
 example (f g : Nat → Nat) (h : f ≠ g) :
     ∃ x, f x ≠ g x := by
-
   gext at h
+  obtain ⟨x, hx⟩ := h
+  exact ⟨x, hx⟩
 
-  -- The transformation are still manual
+example (f g : Nat → Nat) (h : ∀ x, f x = g x) :
+    f = g := by
+  funext x
+  exact h x
+
+example (f g : Nat → Nat) (h : f ≠ g) :
+    ∃ x, f x ≠ g x := by
   rw [Ne] at h
   rw [funext_iff] at h
   push Not at h
-
+  guard_hyp h : ∃ x, f x ≠ g x
   obtain ⟨x, hx⟩ := h
   exact ⟨x, hx⟩
