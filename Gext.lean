@@ -75,18 +75,25 @@ private def inspectGoal : TacticM Unit := do
 
   logInfo m!"Found {found.size} equality/equalities in the goal"
 
-elab "gext" : tactic => withMainContext do
-  evalTactic (← `(tactic| ext))
+elab "gext" loc:(location) : tactic => withMainContext do
 
-elab "gext" " at " h:ident : tactic => withMainContext do
-  let hName := h.getId
-  let decl ← getLocalDeclFromUserName hName
-  let found ← inspectExpr decl.type
-  logInfo m!"Found {found.size} equalities in hypothesis {hName}"
+  match loc with
+  | Location.targets targets includeGoal =>
+      for h in targets do
+        let hName := h.getId
+        let decl ← getLocalDeclFromUserName hName
+        let found ← inspectExpr decl.type
+        logInfo m!"Found {found.size} equalities in hypothesis {hName}"
 
-  evalTactic (← `(tactic| rw [Ne] at $h:ident))
-  evalTactic (← `(tactic| rw [funext_iff] at $h:ident))
-  evalTactic (← `(tactic| push Not at $h:ident))
+      transform loc
+
+  | Location.wildcard =>
+      transform loc
+
+def transform (loc : Syntax) : TacticM Unit := do
+  evalTactic (← `(tactic| rw [Ne] at $loc))
+  evalTactic (← `(tactic| rw [funext_iff] at $loc))
+  evalTactic (← `(tactic| push Not at $loc))
 
 example (f g : Nat → Nat) (h : f ≠ g) :
     ∃ x, f x ≠ g x := by
