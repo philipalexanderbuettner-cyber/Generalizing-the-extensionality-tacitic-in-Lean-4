@@ -6,7 +6,9 @@ set_option linter.unusedVariables false
 set_option linter.style.whitespace false
 
 open Lean Elab Tactic Meta
+open TensorProduct
 
+attribute [local ext] Complex.ext
 
 partial def collectEqs {α : Type} (k : Expr → MetaM (Array α)) (e : Expr) :
     MetaM (Array α) := do
@@ -35,15 +37,24 @@ partial def collectEqs {α : Type} (k : Expr → MetaM (Array α)) (e : Expr) :
     | _ => pure #[]
   return here ++ below
 
+def iffApplies (iffName : Name) (ty : Expr) : MetaM Bool :=
+  withoutModifyingState do
+    let c ← mkConstWithFreshMVarLevels iffName
+    let (_, _, body) ← forallMetaTelescopeReducing (← inferType c)
+    let some (lhs, _) := body.iff? | return false
+    let some (ty', _, _) := lhs.eq? | return false
+    isDefEq ty ty'
+
 def extIffCandidates (e : Expr) : MetaM (Array Name) := do
   let names ← collectEqs (fun ty => do
     let mut out : Array Name := #[]
     for thm in ← Lean.Meta.Ext.getExtTheorems ty do
       let iffName := thm.declName.appendAfter "_iff"
       if (← getEnv).contains iffName then
-        out := out.push iffName
+        if ← iffApplies iffName ty then
+          out := out.push iffName
     return out) e
-    return names.foldl (init := #[]) fun acc n =>
+  return names.foldl (init := #[]) fun acc n =>
     if acc.contains n then acc else acc.push n
 
 def transformHyp (n : Name) (fuel : Nat := 8) : TacticM Unit := do
@@ -66,8 +77,21 @@ def transformHyp (n : Name) (fuel : Nat := 8) : TacticM Unit := do
     | some t => if t == before then break
     | none => break
 
-def transformGoal : TacticM Unit := do
-  evalTactic (← `(tactic| try ext))
+def transformGoal (fuel : Nat := 8) : TacticM Unit := do
+  for _ in [:fuel] do
+    if (← getGoals).isEmpty then break
+    let some (before, iffs) ← withMainContext do
+        let target ← instantiateMVars (← getMainTarget)
+        let iffs ← extIffCandidates target
+        return if iffs.isEmpty then none else some (target, iffs)
+      | break
+    let ids := iffs.map mkIdent
+    evalTactic (← `(tactic| try simp only [$[$ids:ident],*] at ⊢))
+    if (← getGoals).isEmpty then break
+    let after ← withMainContext do
+      instatiateMVars (← getMainTarget)
+    if after == before then break
+
 
 def transform (names : Array Name) (goal : Bool) : TacticM Unit := do
   for n in names do
@@ -76,7 +100,9 @@ def transform (names : Array Name) (goal : Bool) : TacticM Unit := do
     transformHyp n
   if goal then transformGoal
   for n in names do
-    evalTactic (← `(tactic| try push Not at $(mkIdent n):ident))
+    evalTactic (← `(tactic| try set_option push_neg.use_distrib true in
+      push Not at $(mkIdent n):ident))
+    evalTactic (← `(tactic| try exact False.elim $(mkIdent n):ident))
 
 elab "gext" loc:(Lean.Parser.Tactic.location) : tactic => withMainContext do
   match expandLocation loc with
@@ -122,8 +148,8 @@ example (h : ∀ s t : Set Nat, s ≠ t → s ⊆ t) : True := by
   gext at h
   trivial
 
-/--these examples are genrated by ai to test the tactic. the last one failed
-in a previous iteration but compiles now-/
+/-- these examples are genrated by ai to test the tactic. the last one failed
+in a previous iteration but compiles now -/
 
 example (A B : Set ℕ) (hAB : ∀ x, x ∈ A ↔ x ∈ B)
     (h : ∀ s t : Set ℕ, s = t → 0 ∈ s → 0 ∈ t) (h0 : 0 ∈ A) : 0 ∈ B := by
@@ -146,3 +172,35 @@ example (p q : Pt) (h : p = q) (n : ℕ) : p.y n = q.y n := by
   gext at h
   obtain ⟨_, h2⟩ := h
   exact h2 n
+
+-- new examples by xavier
+
+
+example {α β γ : Type*} {f g : α → β → γ} (h : f ≠ g) : False := by
+  gext at h
+  trace_state
+  obtain ⟨x, y, h⟩ := h
+  sorry
+
+example {α : Type*} {s t : Set α} (h : s ≠ t) : False := by
+  gext at h
+  trace_state
+  obtain ⟨x, h⟩ := h
+  sorry
+
+example {z w : ℂ} (h : z ≠ w) : False := by
+  gext at h
+  trace_state
+  rcases h with h | h
+  · sorry
+  · sorry
+
+example {M N : Type*} [AddMonoid M] [AddMonoid N] {f g : M →+ N} (h : f ≠ g) : False := by
+  gext at h
+  trace_state
+  obtain ⟨x, h⟩ := h
+  sorry
+
+example {a b : Unit} (h : a ≠ b) : False := by
+  gext at h
+  trace_state
