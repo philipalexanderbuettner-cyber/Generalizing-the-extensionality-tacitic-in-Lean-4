@@ -57,62 +57,99 @@ def extIffCandidates (e : Expr) : MetaM (Array Name) := do
   return names.foldl (init := #[]) fun acc n =>
     if acc.contains n then acc else acc.push n
 
-def transformHyp (n : Name) (fuel : Nat := 8) : TacticM Unit := do
-  for _ in [:fuel] do
-    if (← getGoals).isEmpty then break
-    --read type as before and apply extIffCandidates to it
-    let some (before, iffs) ← withMainContext do
-        let some decl := (← getLCtx).findFromUserName? n | return none
-        let iffs ← extIffCandidates decl.type
-        return if iffs.isEmpty then none else some (decl.type, iffs)
-      | break
-    --rewrite with all iff lemmas
-    let ids := iffs.map mkIdent
-    evalTactic (← `(tactic| try simp only [$[$ids:ident],*] at $(mkIdent n):ident))
-    if (← getGoals).isEmpty then break
-    --read again with new main goal context
-    let after ← withMainContext do
-      return ((← getLCtx).findFromUserName? n).map (fun decl => decl.type)
-    match after with
-    | some t => if t == before then break
-    | none => break
+inductive TransformTarget where
+  | hypothesis (name : Name)
+  | goal
 
-def transformGoal (fuel : Nat := 8) : TacticM Unit := do
+
+def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Unit := do
   for _ in [:fuel] do
     if (← getGoals).isEmpty then break
-    let some (before, iffs) ← withMainContext do
-        let target ← instantiateMVars (← getMainTarget)
-        let iffs ← extIffCandidates target
-        return if iffs.isEmpty then none else some (target, iffs)
-      | break
+
+    -- Retrieve the expression and available lemmas
+    let result ← withMainContext do
+      match target with
+      | .hypothesis n =>
+          match (← getLCtx).findFromUserName? n with
+          | none => return none
+          | some decl =>
+              let iffs ← extIffCandidates decl.type
+              if iffs.isEmpty then return none
+              return some (decl.type, iffs)
+
+      | .goal =>
+          let target ← instantiateMVars (← getMainTarget)
+          let iffs ← extIffCandidates target
+          if iffs.isEmpty then return none
+          return some (target, iffs)
+
+    let some (before, iffs) := result | break
+
+    -- Convert the lemmas into ids
     let ids := iffs.map mkIdent
-    evalTactic (← `(tactic| try simp only [$[$ids:ident],*] at ⊢))
+
+    -- Apply the lemmas
+    match target with
+    | .hypothesis n =>
+        evalTactic (← `(tactic| try simp only [$[$ids:ident],*] at $(mkIdent n):ident))
+
+    | .goal =>
+        evalTactic (← `(tactic| try simp only [$[$ids:ident],*] at ⊢))
+
     if (← getGoals).isEmpty then break
+
+    -- check if expression has changed
     let after ← withMainContext do
-      instatiateMVars (← getMainTarget)
-    if after == before then break
+      match target with
+      | .hypothesis n =>
+          return ((← getLCtx).findFromUserName? n).map (fun decl => decl.type)
+
+      | .goal =>
+          return some (← instantiateMVars (← getMainTarget))
+
+    -- Stop if expression is the same
+    match after with
+    | some t =>
+        if t == before then break
+    | none => break
 
 
 def transform (names : Array Name) (goal : Bool) : TacticM Unit := do
+  -- rewrite ineqalities
   for n in names do
     evalTactic (← `(tactic| try simp only [ne_eq] at $(mkIdent n):ident))
+
+  -- transform selected hypotheses
   for n in names do
-    transformHyp n
-  if goal then transformGoal
+    transformTarget (.hypothesis n)
+
+  -- Transform the goal
+  if goal then
+    transformTarget .goal
+
+  -- Push negs and eliminate contradictions
   for n in names do
     evalTactic (← `(tactic| try set_option push_neg.use_distrib true in
       push Not at $(mkIdent n):ident))
+
     evalTactic (← `(tactic| try exact False.elim $(mkIdent n):ident))
 
-elab "gext" loc:(Lean.Parser.Tactic.location) : tactic => withMainContext do
-  match expandLocation loc with
-  | Location.targets targets includeGoal =>
-      let ids ← getFVarIds targets
-      transform (← ids.mapM (·.getUserName)) includeGoal
-  | Location.wildcard =>
-      let names := (← getLCtx).foldl (init := #[]) fun acc d =>
-        if d.isImplementationDetail then acc else acc.push d.userName
-      transform names true
+
+elab "gext" : tactic => withMainContext do
+  transform #[] true
+
+elab "gext" loc:(Lean.Parser.Tactic.location) : tactic =>
+  withMainContext do
+    match expandLocation loc with
+    | Location.targets targets includeGoal =>
+        let ids ← getFVarIds targets
+        transform (← ids.mapM (·.getUserName)) includeGoal
+
+    | Location.wildcard =>
+        let names := (← getLCtx).foldl (init := #[]) fun acc d =>
+          if d.isImplementationDetail then acc
+          else acc.push d.userName
+        transform names true
 
 
 --Quick examples for on the fly testing of gext
@@ -124,7 +161,7 @@ example (f g : Nat → Nat) (h : f ≠ g) :
 
 example (s t : Set Nat) (h : ∀ x, x ∈ s ↔ x ∈ t) : s = t := by
   gext at ⊢
-  exact h _
+  exact h
 
 example (s t : Set Nat) (h : s ≠ t) : ∃ x, ¬ (x ∈ s ↔ x ∈ t) := by
   gext at h
@@ -204,3 +241,29 @@ example {M N : Type*} [AddMonoid M] [AddMonoid N] {f g : M →+ N} (h : f ≠ g)
 example {a b : Unit} (h : a ≠ b) : False := by
   gext at h
   trace_state
+
+--examples for testing transformgoal
+
+example (f g : Nat → Nat) :
+    (∀ x, f x = g x) → f = g := by
+  intro h
+  gext
+  exact h
+
+example (z w : ℂ)
+    (h : z.re = w.re ∧ z.im = w.im) :
+    z = w := by
+  gext
+  exact h
+
+example (f g : Nat → Nat → Nat)
+    (h : ∀ x y, f x y = g x y) :
+    f = g := by
+  gext
+  exact h
+
+example (f g : Nat → Nat)
+    (h : (f = g) ∧ True) :
+    (∀ x, f x = g x) ∧ True := by
+  gext at h
+  exact h
