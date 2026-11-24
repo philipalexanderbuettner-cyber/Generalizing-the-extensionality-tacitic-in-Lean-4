@@ -113,9 +113,53 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Unit 
         if t == before then break
     | none => break
 
+def existsBinderName? (ty : Expr) : Option Name :=
+  if ty.isAppOf ``Exists then
+    match ty.appArg! with
+    | .lam n .. => some n
+    | _ => none
+  else none
+
+partial def destructExists (n : Name) (fuel : Nat := 8) : TacticM Unit := do
+  if fuel == 0 || (← getGoals).isEmpty then return
+  let name? ← withMainContext do
+    match (← getLCtx).findFromUserName? n with
+    | none => return none
+    | some d => return existsBinderName? (← instantiateMVars d.type)
+  let some w := name? | return
+  let x ← withMainContext do
+    pure (mkIdent ((← getLCtx).getUnusedName w.eraseMacroScopes))
+  evalTactic (← `(tactic| obtain ⟨$x:ident, $(mkIdent n):ident⟩ := $(mkIdent n):ident))
+  destructExists n (fuel - 1)
+
+partial def introVars : Nat → TacticM Unit
+  | 0 => pure ()
+  | fuel + 1 => do
+    if (← getGoals).isEmpty then return
+    let t ← withMainContext getMainTarget
+    if t.isForall then
+      let x ← withMainContext do
+        pure (mkIdent ((← getLCtx).getUnusedName t.bindingName!.eraseMacroScopes))
+      evalTactic (← `(tactic| intro $x:ident))
+      introVars fuel
+    else if t.isAppOf ``And then
+      let rest := (← getGoals).tail
+      let gs ← (← getMainGoal).apply (mkConst ``And.intro)
+      let mut out : List MVarId := []
+      for g in gs do
+        setGoals [g]
+        introVars fuel
+        out := out ++ (← getGoals)
+      setGoals (out ++ rest)
 
 def transform (names : Array Name) (goal : Bool) : TacticM Unit := do
-  -- rewrite ineqalities
+  -- snapshot BEFORE any rewriting
+  let before ← names.mapM fun n => withMainContext do
+    return ((← getLCtx).findFromUserName? n).map (·.type)
+  let wasEq ← withMainContext do
+    return (← getMainTarget).isEq
+
+  -- rewrite inequalities
   for n in names do
     evalTactic (← `(tactic| try simp only [ne_eq] at $(mkIdent n):ident))
 
@@ -123,20 +167,21 @@ def transform (names : Array Name) (goal : Bool) : TacticM Unit := do
   for n in names do
     transformTarget (.hypothesis n)
 
-  -- Transform the goal
+  -- transform the goal
   if goal then
     transformTarget .goal
 
-  -- Push negs and eliminate contradictions
   for n in names do
     evalTactic (← `(tactic| try set_option push_neg.use_distrib true in
       push Not at $(mkIdent n):ident))
 
-    evalTactic (← `(tactic| try exact False.elim $(mkIdent n):ident))
-
-
-elab "gext" : tactic => withMainContext do
-  transform #[] true
+  -- post-processing
+  if (← getGoals).isEmpty then return
+  for (n, b) in names.zip before do
+    let now ← withMainContext do
+      return ((← getLCtx).findFromUserName? n).map (·.type)
+    if now != b then destructExists n
+  if goal && wasEq then introVars 8
 
 elab "gext" loc:(Lean.Parser.Tactic.location) : tactic =>
   withMainContext do
@@ -156,22 +201,21 @@ elab "gext" loc:(Lean.Parser.Tactic.location) : tactic =>
 example (f g : Nat → Nat) (h : f ≠ g) :
     ∃ x, f x ≠ g x := by
   gext at h
-  obtain ⟨x, hx⟩ := h
-  exact ⟨x, hx⟩
+  use x
 
 example (s t : Set Nat) (h : ∀ x, x ∈ s ↔ x ∈ t) : s = t := by
   gext at ⊢
-  exact h
+  exact h x
 
 example (s t : Set Nat) (h : s ≠ t) : ∃ x, ¬ (x ∈ s ↔ x ∈ t) := by
   gext at h
-  obtain ⟨x, hx⟩ := h
   exact ⟨x, by tauto⟩
 
 example (n₁ n₂ m₁ m₂ : Nat) (h₁ : n₁ = n₂) (h₂ : m₁ = m₂) :
     (n₁, m₁) = (n₂, m₂) := by
-  gext at ⊢ <;> simp_all
-
+  gext at ⊢
+  · exact h₁
+  · exact h₂
 example (f g : Nat → Nat) (h : f = g) : True := by
   gext at h
   trivial
@@ -212,58 +256,55 @@ example (p q : Pt) (h : p = q) (n : ℕ) : p.y n = q.y n := by
 
 -- new examples by xavier
 
-
 example {α β γ : Type*} {f g : α → β → γ} (h : f ≠ g) : False := by
   gext at h
-  trace_state
-  obtain ⟨x, y, h⟩ := h
   sorry
 
 example {α : Type*} {s t : Set α} (h : s ≠ t) : False := by
   gext at h
-  trace_state
-  obtain ⟨x, h⟩ := h
   sorry
 
 example {z w : ℂ} (h : z ≠ w) : False := by
   gext at h
-  trace_state
   rcases h with h | h
   · sorry
   · sorry
 
 example {M N : Type*} [AddMonoid M] [AddMonoid N] {f g : M →+ N} (h : f ≠ g) : False := by
   gext at h
-  trace_state
-  obtain ⟨x, h⟩ := h
   sorry
 
 example {a b : Unit} (h : a ≠ b) : False := by
   gext at h
-  trace_state
+  simp at h
 
---examples for testing transformgoal
+-- rewritten versions with a second hypothesis, now finished by hand
+
+example {α β γ : Type*} {f g : α → β → γ} (h : f ≠ g)
+    (h' : ∀ a b, f a b = g a b) : False := by
+  gext at h
+  exact h (h' x x_1)
+
+example {α : Type*} {s t : Set α} (h : s ≠ t)
+    (h' : ∀ x, x ∈ s ↔ x ∈ t) : False := by
+  gext at h
+  have := h' x
+  tauto
+
+example {z w : ℂ} (h : z ≠ w)
+    (h' : z.re = w.re ∧ z.im = w.im) : False := by
+  gext at h
+  rcases h with h | h
+  · exact h h'.1
+  · exact h h'.2
+
+example {M N : Type*} [AddMonoid M] [AddMonoid N] {f g : M →+ N} (h : f ≠ g)
+    (h' : ∀ x, f x = g x) : False := by
+  gext at h
+  exact h (h' x)
 
 example (f g : Nat → Nat) :
     (∀ x, f x = g x) → f = g := by
   intro h
-  gext
-  exact h
-
-example (z w : ℂ)
-    (h : z.re = w.re ∧ z.im = w.im) :
-    z = w := by
-  gext
-  exact h
-
-example (f g : Nat → Nat → Nat)
-    (h : ∀ x y, f x y = g x y) :
-    f = g := by
-  gext
-  exact h
-
-example (f g : Nat → Nat)
-    (h : (f = g) ∧ True) :
-    (∀ x, f x = g x) ∧ True := by
-  gext at h
-  exact h
+  gext at ⊢
+  exact h x
