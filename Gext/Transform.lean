@@ -3,6 +3,7 @@ import Mathlib
 import Gext.Equalities
 import Gext.Target
 import Gext.Unpack
+import Gext.Normalize
 
 set_option linter.style.header false
 set_option linter.style.emptyLine false
@@ -63,30 +64,28 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Unit 
         if t == before then break
     | none => break
 
+   def gextAt (target : TransformTarget) : TacticM Unit := do
+  let s ← saveState
+  gextNormalize target
+  if (← getGoals).isEmpty then return
+  let some e1 ← targetExpr? target | return
+  transformTarget target
+  if (← getGoals).isEmpty then return
+  let some e2 ← targetExpr? target | return
+  if e2 == e1 then
+    s.restore
+  else
+    gextNormalize target
+
 def transform (names : Array Name) (goal : Bool) : TacticM Unit := do
-  -- snapshot BEFORE any rewriting
   let before ← names.mapM fun n => withMainContext do
     return ((← getLCtx).findFromUserName? n).map (·.type)
   let wasEq ← withMainContext do
     return (← getMainTarget).isEq
 
-  -- rewrite inequalities
-  for n in names do
-    evalTactic (← `(tactic| try simp only [ne_eq] at $(mkIdent n):ident))
+  for n in names do gextAt (.hypothesis n)
+  if goal then gextAt .goal
 
-  -- transform selected hypotheses
-  for n in names do
-    transformTarget (.hypothesis n)
-
-  -- transform the goal
-  if goal then
-    transformTarget .goal
-
-  for n in names do
-    evalTactic (← `(tactic| try set_option push_neg.use_distrib true in
-      push Not at $(mkIdent n):ident))
-
-  -- post-processing
   if (← getGoals).isEmpty then return
   for (n, b) in names.zip before do
     let now ← withMainContext do

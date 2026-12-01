@@ -3,6 +3,7 @@ import Gext.Target
 import Mathlib
 import Gext
 
+attribute [local ext] Complex.ext
 
 open Lean Meta Elab Tactic
 
@@ -27,6 +28,7 @@ example (n₁ n₂ m₁ m₂ : Nat) (h₁ : n₁ = n₂) (h₂ : m₁ = m₂) :
   gext at ⊢
   · exact h₁
   · exact h₂
+
 example (f g : Nat → Nat) (h : f = g) : True := by
   gext at h
   trivial
@@ -62,8 +64,7 @@ example (f g : ℕ → ℕ) (s t : Set ℕ)
 
 example (p q : Pt) (h : p = q) (n : ℕ) : p.y n = q.y n := by
   gext at h
-  obtain ⟨_, h2⟩ := h
-  exact h2 n
+  exact h.2 n
 
 -- new examples by xavier
 
@@ -119,6 +120,5 @@ example (f g : Nat → Nat) :
   intro h
   gext at ⊢
   exact h x
-
 
 end Gext
