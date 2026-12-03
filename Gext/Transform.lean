@@ -64,7 +64,7 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Unit 
         if t == before then break
     | none => break
 
-   def gextAt (target : TransformTarget) : TacticM Unit := do
+  def gextAt (target : TransformTarget) : TacticM Unit := do
   let s ← saveState
   gextNormalize target
   if (← getGoals).isEmpty then return
@@ -77,20 +77,51 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Unit 
   else
     gextNormalize target
 
-def transform (names : Array Name) (goal : Bool) : TacticM Unit := do
-  let before ← names.mapM fun n => withMainContext do
-    return ((← getLCtx).findFromUserName? n).map (·.type)
-  let wasEq ← withMainContext do
-    return (← getMainTarget).isEq
+partial def hasEqLeaf (t : Expr) : Bool :=
+  if t.isAppOf ``And then hasEqLeaf t.appFn!.appArg! || hasEqLeaf t.appArg!
+  else t.isEq
 
-  for n in names do gextAt (.hypothesis n)
-  if goal then gextAt .goal
+partial def gextConj (pool : IO.Ref (List Ident)) : TacticM Unit := do
+  if (← getGoals).isEmpty then return
+  let t ← withMainContext do instantiateMVars (← getMainTarget)
+  if t.isAppOf ``And && hasEqLeaf t then
+    let rest := (← getGoals).tail
+    let saved ← pool.get
+    let gs ← (← getMainGoal).apply (mkConst ``And.intro)
+    let mut out : List MVarId := []
+    for g in gs do
+      pool.set saved            -- each branch uses the same names
+      setGoals [g]
+      gextConj pool
+      out := out ++ (← getGoals)
+    setGoals (out ++ rest)
+  else if t.isEq then
+    gextAt .goal
+    introVars pool 8
+  else
+    pure ()                     -- leaf that isn't an equation: leave as is
+
+def transform (hyps : Array Name) (goal : Bool) (vars : Array Ident) : TacticM Unit := do
+  let pool ← IO.mkRef vars.toList
+  let before ← hyps.mapM fun n => withMainContext do
+    return ((← getLCtx).findFromUserName? n).map (·.type)
+
+  for n in hyps do gextAt (.hypothesis n)
 
   if (← getGoals).isEmpty then return
-  for (n, b) in names.zip before do
+  for (n, b) in hyps.zip before do
     let now ← withMainContext do
       return ((← getLCtx).findFromUserName? n).map (·.type)
-    if now != b then destructExists n
-  if goal && wasEq then introVars 8
+    if now != b then destructExists pool n
+
+  if goal then
+    if (← getGoals).isEmpty then return
+    let t ← withMainContext do instantiateMVars (← getMainTarget)
+    if t.isAppOf ``And && hasEqLeaf t then
+      gextConj pool
+    else
+      let wasEq := t.isEq
+      gextAt .goal
+      if wasEq then introVars pool 8
 
 end Gext
