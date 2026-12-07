@@ -35,11 +35,12 @@ Requires Lean `<4.35.0>` and Mathlib `<4.35.0>`
 
 Add the project as a dependency in your `lakefile.toml`:
 
+```toml
 [[require]]
 name = "gext"
 git = "https://github.com/philipalexanderbuettner-cyber/Generalizing-the-extensionality-tacitic-in-Lean-4"
 rev = "v0.1.0"
-
+```
 Then run `lake update` and `lake build`, and add `import Gext` to your file.
 
 ## How to use `gext`
