@@ -6,6 +6,7 @@ This projects goal was to generalize and expand upon Leans `ext` tactic.
 
 Without `gext` a proof could look like this:
 
+```lean
 example (f g : Nat → Nat) (h : f ≠ g) :
     ∃ x, f x ≠ g x := by
   rw [Ne] at h 
@@ -13,6 +14,7 @@ example (f g : Nat → Nat) (h : f ≠ g) :
   push Not at h
   obtain ⟨x, h⟩ := h
   use x
+```
 
 The `ext` tactic doesnt suffice for a proof like this as it only works on equations.
 In this example it could not recognize the equation nested in a negation.
@@ -20,10 +22,12 @@ This projects goal is to achieve an automation of those steps using `gext`
 
 With `gext` the same proof looks like this:
 
+```lean
 example (f g : Nat → Nat) (h : f ≠ g) :
     ∃ x, f x ≠ g x := by
   gext at h
   use x
+```
 
 ## Instalation
 
