@@ -51,7 +51,7 @@ Then run `lake update` and `lake build`, and add `import Gext` to your file.
 
 -`gext at h` | works on the chosen hypothesis h 
 
--`gext x ...` / `gext x y ...` / work on the given target in `...` and `x` and `y` are user assigned variable names
+-`gext x ...` / `gext x y ...` | work on the given target in `...` and `x` and `y` are user assigned variable names
 
 -`gext *` | is the wildcard case and works on all possible locations in a proof.
 
