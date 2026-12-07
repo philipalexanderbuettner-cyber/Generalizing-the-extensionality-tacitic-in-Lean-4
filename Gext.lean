@@ -1,7 +1,8 @@
-import Gext.Equalities
-import Gext.Target
-import Gext.Normalize
-import Gext.Unpack
-import Gext.Transform
-import Gext.Tactic
-import Gext.Normalize
+/-
+Copyright (c) 2026 Philip Alexander Büttner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Philip Alexander Büttner
+-/
+module
+
+public import Gext.Tactic
