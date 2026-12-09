@@ -36,7 +36,7 @@ example (f g : ℕ → ℕ ) (h : f ≠ g) : ∃ x, f x ≠ g x := by
   gext at h
   use x
  -/
-elab "gext" vars:(ppSpace colGt ident)* loc?:(Lean.Parser.Tactic.location)? : tactic =>
+elab "gext" vars:(ppSpace colGt rintroPat)* loc?:(Lean.Parser.Tactic.location)? : tactic =>
   withMainContext do
     match loc?.map expandLocation with
     | none => transform #[] true vars

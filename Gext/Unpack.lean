@@ -30,7 +30,7 @@ open Lean Meta Elab Tactic
 namespace Gext
 
 /-- Names the user gave `gext x y` They are used up in order. -/
-abbrev NamePool := IO.Ref (List Ident)
+abbrev patternPool := List (TSyntax `rintroPat)
 
 /-- Checks if given `ty` is an existential. If it is `some n` is returned otherwise nothing -/
 def existsBinderName? (ty : Expr) : Option Name :=
@@ -41,53 +41,65 @@ def existsBinderName? (ty : Expr) : Option Name :=
   else none
 
 /-- Next user-given name, or a fresh name based on `fallback`. -/
-def nextName (pool : NamePool) (fallback : Name) : TacticM Ident := do
-  let given ← pool.modifyGet fun
-    | [] => (none, [])
-    | x :: xs => (some x, xs)
-  match given with
-  | some id => return id
-  | none =>
-    withMainContext do
-      return mkIdent ((← getLCtx).getUnusedName fallback.eraseMacroScopes)
+def nextPattern (pool : patternPool) :
+    Option (TSyntax `rintroPat) × patternPool :=
+  match pool with
+  | [] => (none, [])
+  | p :: ps => (some p, ps)
 
 /-- Split the goal `A ∧ B` and run `k` on each part; every part sees the same names. -/
-def splitAnd (pool : NamePool) (k : TacticM Unit) : TacticM Unit := do
-  let rest := (← getGoals).tail
-  let saved ← pool.get
+def splitAnd (k : TacticM Unit) : TacticM Unit := do
+  let rest := (← getGoals).drop 1
   let gs ← (← getMainGoal).apply (mkConst ``And.intro)
   let mut out : List MVarId := []
+
   for g in gs do
-    pool.set saved
     setGoals [g]
     k
     out := out ++ (← getGoals)
+
   setGoals (out ++ rest)
 
 /-- Repeatedly uses `obtain ⟨x, h⟩ := h` as long as the hypothesis is an `∃` statement. -/
-partial def destructExists (pool : NamePool) (n : Name) (fuel : Nat := 8) :
-    TacticM Unit := do
-  if fuel == 0 || (← getGoals).isEmpty then return
+partial def destructExists (pool : patternPool) (n : Name) (fuel : Nat := 8) :
+    TacticM patternPool := do
+  if fuel == 0 || (← getGoals).isEmpty then return pool
   let name? ← withMainContext do
     match (← getLCtx).findFromUserName? n with
     | none => return none
     | some d => return existsBinderName? (← instantiateMVars d.type)
-  let some w := name? | return
-  let x ← nextName pool w
-  evalTactic (← `(tactic| obtain ⟨$x:ident, $(mkIdent n):ident⟩ := $(mkIdent n):ident))
-  destructExists pool n (fuel - 1)
+  let some fallback := name? | return pool
+  let (pattern?, remaining) := nextPattern pool
+  let pattern ← match pattern? with
+    | some p => pure p
+    | none => pure (mkIdent fallback)
+  let rcasesPattern : TSyntax `rcasesPat := ⟨pattern.raw⟩
+  evalTactic (← `(tactic| rcases $(mkIdent n):ident with ⟨$rcasesPattern:rcasesPat, $(mkIdent n):ident⟩))
+  destructExists remaining n (fuel - 1)
 
 /-- Introduce `∀` binders, splitting conjunctions on the way. -/
-partial def introVars (pool : NamePool) : Nat → TacticM Unit
-  | 0 => pure ()
+partial def introVars (pool : patternPool) : Nat → TacticM patternPool
+  | 0 => pure pool
   | fuel + 1 => do
-    if (← getGoals).isEmpty then return
-    let t ← withMainContext getMainTarget
-    if t.isForall then
-      let x ← nextName pool t.bindingName!
-      evalTactic (← `(tactic| intro $x:ident))
-      introVars pool fuel
-    else if t.isAppOf ``And then
-      splitAnd pool (introVars pool fuel)
+      if (← getGoals).isEmpty then
+        return pool
+
+      let t ← withMainContext getMainTarget
+
+      if t.isForall then
+        match pool with
+        | p :: ps =>
+            evalTactic (← `(tactic| rintro $p:rintroPat))
+            introVars ps fuel
+        | [] =>
+            let x := mkIdent ((← getLCtx).getUnusedName t.bindingName!)
+            evalTactic (← `(tactic| intro $x:ident))
+            introVars [] fuel
+      else if t.isAppOf ``And then
+        let _ ← splitAnd (introVars pool fuel *> pure ())
+        return pool
+      else
+        return pool
+
 
 end Gext

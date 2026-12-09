@@ -71,14 +71,19 @@ partial def hasEqLeaf (t : Expr) : Bool :=
 If a goal is a conjunction with an equality inside the conjunction is split and the parts are handled recursively.
 If the goal is just a equality its handled by `gextAt` and then unpacked by `introVars` if its a `∀` statement.
 -/
-partial def gextGoal (pool : NamePool) (top : Bool := true) : TacticM Unit := do
+partial def gextGoal (pool : patternPool) (top : Bool := true) : TacticM Unit := do
   if (← getGoals).isEmpty then return
-  let t ← withMainContext do instantiateMVars (← getMainTarget)
+
+  let t ← withMainContext do
+    instantiateMVars (← getMainTarget)
+
   if t.isAppOf ``And && hasEqLeaf t then
-    splitAnd pool (gextGoal pool false)
+    splitAnd (gextGoal pool false)
   else if top || t.isEq then
     gextAt .goal
-    if t.isEq then introVars pool 8
+
+  if t.isEq then
+    let _ ← introVars pool 8
 
 /--
 Recieves all the hypotheses `hyps`that need to be processed, whether the `goal` is included
@@ -88,13 +93,24 @@ Otherwise each hypothesis is compared with its `before` version if unchanged not
 `destrucExists` is called on changed hypotheses.If a hypothesis became an existential it is unpacked.
 If a `goal` is included it is handled by `gextGoal`
  -/
-def transform (hyps : Array Name) (goal : Bool) (vars : Array Ident) : TacticM Unit := do
-  let pool ← IO.mkRef vars.toList
-  let before ← hyps.mapM fun n => targetExpr? (.hypothesis n)
-  for n in hyps do gextAt (.hypothesis n)
+def transform (hyps : Array Name) (goal : Bool)
+    (vars : Array (TSyntax `rintroPat)) : TacticM Unit := do
+
+  let mut pool : patternPool := vars.toList
+
+  let before ← hyps.mapM fun n =>
+    targetExpr? (.hypothesis n)
+
+  for n in hyps do
+    gextAt (.hypothesis n)
+
   if (← getGoals).isEmpty then return
+
   for (n, b) in hyps.zip before do
-    if (← targetExpr? (.hypothesis n)) != b then destructExists pool n
-  if goal then gextGoal pool
+    if (← targetExpr? (.hypothesis n)) != b then
+      pool ← destructExists pool n
+
+  if goal then
+    gextGoal pool
 
 end Gext
