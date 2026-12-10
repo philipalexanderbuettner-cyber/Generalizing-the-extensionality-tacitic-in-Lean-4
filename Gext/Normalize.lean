@@ -19,7 +19,8 @@ It uses `gext_norm` to normalize a given `target` based on the registered lemmas
 
 The lemmas in `gext_norm` normalize negations, so that `gext` can rewrite and unpack
 them. The set serves as a starting point and can be expanded upon using:
-`attribute [gext_norm] my_lemma`. Removing lemmas is possible too, but could reduce the scope of `gext`.
+`attribute [gext_norm] my_lemma`.
+Removing lemmas is possible too, but could reduce the scope of `gext`.
 For example when `not_forall` is removed a hypothesis `¬ ∀ x, p x`
 is no longer turned into `∃ x, ¬ p x`.
 -/

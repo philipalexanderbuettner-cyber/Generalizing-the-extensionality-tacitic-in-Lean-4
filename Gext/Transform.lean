@@ -22,8 +22,8 @@ does the same for the goal and introduces the variables with `Gext.introVars`.
 
 Conjunctions are split  in the goal. A goal such as `P ∧ f = g` is split first, because the
 `∀` produced by the tactic would otherwise stay inside the conjunction, where `intro` cannot
-access it. In a hypothesis no split is needed because the rewrite works in place, and the `∀` statements
-inside the resulting conjunction can be used directly, for example with `exact h.1 x`.
+access it. In a hypothesis no split is needed because the rewrite works in place, and the `∀`
+statements inside the resulting conjunction can be used directly, for example with `exact h.1 x`.
 -/
 
 public section
@@ -56,7 +56,7 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Bool 
 Normalizes `target` using `Gext.gextNormalize`.
 Then uses `Gext.transformTarget` to apply `ext_iff` lemmas.
 If something changed normalizes again.
- -/
+-/
 def gextAt (target : TransformTarget) : TacticM Unit := do
   gextNormalize target
   if (← getGoals).isEmpty then return
@@ -68,49 +68,53 @@ partial def hasEqLeaf (t : Expr) : Bool :=
   else t.isEq
 
 /--
-If a goal is a conjunction with an equality inside the conjunction is split and the parts are handled recursively.
-If the goal is just a equality its handled by `gextAt` and then unpacked by `introVars` if its a `∀` statement.
+If a goal is a conjunction with an equality inside the conjunction is split
+and the parts are handled recursively.
+If the goal is just a equality its handled by `gextAt` and then unpacked
+by `introVars` if its a `∀` statement.
 -/
-partial def gextGoal (pool : patternPool) (top : Bool := true) : TacticM Unit := do
-  if (← getGoals).isEmpty then return
-
+partial def gextGoal (pool : PatternPool) (top : Bool := true)
+    : TacticM PatternPool := do
+  if (← getGoals).isEmpty then return pool
   let t ← withMainContext do
     instantiateMVars (← getMainTarget)
-
   if t.isAppOf ``And && hasEqLeaf t then
-    splitAnd (gextGoal pool false)
+  splitAnd pool (gextGoal pool false)
   else if top || t.isEq then
     gextAt .goal
-
-  if t.isEq then
-    let _ ← introVars pool 8
+    if t.isEq then
+      let _ ← introVars pool 8
+      return pool
+    else
+      return pool
+  else
+    return pool
 
 /--
 Recieves all the hypotheses `hyps`that need to be processed, whether the `goal` is included
 as well as the variable names `vars` if provided by the user.
 Rewrites the `hyps` using `gextAt` stops if a `simp` closed the goal.
 Otherwise each hypothesis is compared with its `before` version if unchanged nothing happens.
-`destrucExists` is called on changed hypotheses.If a hypothesis became an existential it is unpacked.
+`destrucExists` is called on changed hypotheses.If a hypothesis became an existential it´s unpacked.
 If a `goal` is included it is handled by `gextGoal`
- -/
+-/
 def transform (hyps : Array Name) (goal : Bool)
     (vars : Array (TSyntax `rintroPat)) : TacticM Unit := do
-
-  let mut pool : patternPool := vars.toList
-
+  let goalsBefore ← getGoals
+  let mut pool : PatternPool := vars.toList
   let before ← hyps.mapM fun n =>
     targetExpr? (.hypothesis n)
-
   for n in hyps do
     gextAt (.hypothesis n)
-
   if (← getGoals).isEmpty then return
-
   for (n, b) in hyps.zip before do
     if (← targetExpr? (.hypothesis n)) != b then
       pool ← destructExists pool n
-
   if goal then
-    gextGoal pool
+    pool ← gextGoal pool
+  let goalsAfter ← getGoals
+  if !goalsAfter.isEmpty && goalsAfter == goalsBefore then
+    throwError "´gext´ made no progress as no equation with a applicable
+    extensionality lemma has been found "
 
 end Gext

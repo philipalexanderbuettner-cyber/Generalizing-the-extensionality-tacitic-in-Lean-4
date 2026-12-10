@@ -12,12 +12,16 @@ public import Lean
 
 This file defines three functions `collectEqs`, `iffApplies` and `extIffCandidates`.
 
-- `collectEqs` recursively traverses a given expression `e` and returns an array of all the types `α` of equalities inside of `e`.
+- `collectEqs` recursively traverses a given expression `e` and returns an array
+ of all the types `α` of equalities inside of `e`.
 
-- `iffApplies` is a check to ensure the extensionality lemmas found by `extIffCAndidates` rewirte equations of the type `ty`.
+- `iffApplies` is a check to ensure the extensionality lemmas found by `extIffCAndidates`
+ rewirte equations of the type `ty`.
 
-- `extIffCAndidates` uses `collectEqs`, `iffApplies` and `getExtTheorems` to find suitable extensionality lemmas to which it appends "_iff".
-This is used to return a duplicate free array of `ext_iff` lemmas that match the type of eqality in a expression.
+- `extIffCAndidates` uses `collectEqs`, `iffApplies` and `getExtTheorems`
+to find suitable extensionality lemmas to which it appends "_iff".
+This is used to return a duplicate free array of `ext_iff` lemmas
+that match the type of eqality in a expression.
 
 ## Implementation notes
 
@@ -65,7 +69,10 @@ def iffApplies (iffName : Name) (ty : Expr) : MetaM Bool :=
     let some (ty', _, _) := lhs.eq? | return false
     isDefEq ty ty'
 
-/-- Collects names of `ext_iff` lemmas that can rewrite some equation in `e` while also removing duplicates. -/
+/--
+Collects names of `ext_iff` lemmas that can rewrite
+some equation in `e` while also removing duplicates.
+-/
 def extIffCandidates (e : Expr) : MetaM (Array Name) := do
   let names ← collectEqs (fun ty => do
     let mut out : Array Name := #[]
