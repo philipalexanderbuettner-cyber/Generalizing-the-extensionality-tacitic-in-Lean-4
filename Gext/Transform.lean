@@ -45,7 +45,9 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Bool 
     let iffs ← withMainContext (extIffCandidates before)
     if iffs.isEmpty then break
     let ids := iffs.map mkIdent
-    evalTactic (← `(tactic| try simp only [$[$ids:ident],*] $loc:location))
+    try
+      evalTactic (← `(tactic| simp only [$[$ids:ident],*] $loc:location))
+    catch _ => break
     if (← getGoals).isEmpty then break
     let some after ← targetExpr? target | break
     if after == before then break
@@ -115,6 +117,6 @@ def transform (hyps : Array Name) (goal : Bool)
   let goalsAfter ← getGoals
   if !goalsAfter.isEmpty && goalsAfter == goalsBefore then
     throwError "´gext´ made no progress as no equation with a applicable
-    extensionality lemma has been found "
+    extensionality lemma has been found."
 
 end Gext

@@ -89,9 +89,7 @@ partial def introVars (pool : PatternPool) : Nat → TacticM PatternPool
   | 0 => pure pool
   | fuel + 1 => do
       if (← getGoals).isEmpty then return pool
-
       let t ← withMainContext getMainTarget
-
       if t.isForall then
         match pool with
         | p :: ps =>
