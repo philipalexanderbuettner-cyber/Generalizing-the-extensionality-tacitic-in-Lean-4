@@ -75,20 +75,14 @@ and the parts are handled recursively.
 If the goal is just a equality its handled by `gextAt` and then unpacked
 by `introVars` if its a `∀` statement.
 -/
-partial def gextGoal (pool : PatternPool) (top : Bool := true)
-    : TacticM PatternPool := do
+partial def gextGoal (pool : PatternPool) (top : Bool := true) : TacticM PatternPool := do
   if (← getGoals).isEmpty then return pool
-  let t ← withMainContext do
-    instantiateMVars (← getMainTarget)
+  let t ← withMainContext do instantiateMVars (← getMainTarget)
   if t.isAppOf ``And && hasEqLeaf t then
-  splitAnd pool (gextGoal pool false)
+    splitAnd pool (gextGoal pool false)
   else if top || t.isEq then
     gextAt .goal
-    if t.isEq then
-      let _ ← introVars pool 8
-      return pool
-    else
-      return pool
+    if t.isEq then introVars pool 8 else return pool
   else
     return pool
 
@@ -118,5 +112,7 @@ def transform (hyps : Array Name) (goal : Bool)
   if !goalsAfter.isEmpty && goalsAfter == goalsBefore then
     throwError "´gext´ made no progress as no equation with a applicable
     extensionality lemma has been found."
+  for p in pool do
+    logWarningAt p "`gext`: this pattern was not used"
 
 end Gext
