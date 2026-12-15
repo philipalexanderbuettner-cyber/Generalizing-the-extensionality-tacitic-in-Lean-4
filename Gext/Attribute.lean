@@ -20,3 +20,6 @@ instead of calling every possible one.
 
 /-- Simp set of normalizing lemmas used by `Gext.gextNormalize`. -/
 register_simp_attr gext_norm
+
+/-- Simp set used by gext for handling inclusions and inequalities. -/
+register_simp_attr gext_rel

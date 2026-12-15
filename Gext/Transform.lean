@@ -54,6 +54,9 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Bool 
     changed := true
   return changed
 
+/-- Helper: Equations and `isRel` relations are unpacked by `gext`. -/
+def isGextGoal (t : Expr) : Bool := t.isEq || isRel t
+
 /--
 Normalizes `target` using `Gext.gextNormalize`.
 Then uses `Gext.transformTarget` to apply `ext_iff` lemmas.
@@ -62,12 +65,15 @@ If something changed normalizes again.
 def gextAt (target : TransformTarget) : TacticM Unit := do
   gextNormalize target
   if (← getGoals).isEmpty then return
+  let some e ← targetExpr? target | return
+  if isRel e then gextExpRel target
+  if (← getGoals).isEmpty then return
   if ← transformTarget target then gextNormalize target
 
 /-- Helper function to check if a conjunctions leaf is a equation. -/
-partial def hasEqLeaf (t : Expr) : Bool :=
-  if t.isAppOf ``And then hasEqLeaf t.appFn!.appArg! || hasEqLeaf t.appArg!
-  else t.isEq
+partial def hasGextLeaf (t : Expr) : Bool :=
+  if t.isAppOf ``And then hasGextLeaf t.appFn!.appArg! || hasGextLeaf t.appArg!
+  else isGextGoal t
 
 /--
 If a goal is a conjunction with an equality inside the conjunction is split
@@ -78,11 +84,11 @@ by `introVars` if its a `∀` statement.
 partial def gextGoal (pool : PatternPool) (top : Bool := true) : TacticM PatternPool := do
   if (← getGoals).isEmpty then return pool
   let t ← withMainContext do instantiateMVars (← getMainTarget)
-  if t.isAppOf ``And && hasEqLeaf t then
+  if t.isAppOf ``And && hasGextLeaf t then
     splitAnd pool (gextGoal pool false)
-  else if top || t.isEq then
+  else if top || isGextGoal t then
     gextAt .goal
-    if t.isEq then introVars pool 8 else return pool
+    if isGextGoal t then introVars pool 8 else return pool
   else
     return pool
 
