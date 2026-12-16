@@ -90,12 +90,13 @@ partial def introVars (pool : PatternPool) : Nat → TacticM PatternPool
   | fuel + 1 => do
       if (← getGoals).isEmpty then return pool
       let t ← withMainContext getMainTarget
-      if t.isForall then
-        match pool with
-        | p :: ps =>
-            evalTactic (← `(tactic| rintro $p:rintroPat))
-            introVars ps fuel
-        | [] =>
+      if t.isForall && (t.bindingBody!.hasLooseBVars || !pool.isEmpty)
+        then
+          match pool with
+            | p :: ps =>
+              evalTactic (← `(tactic| rintro $p:rintroPat))
+              introVars ps fuel
+            | [] =>
             let x ← withMainContext do
               pure (mkIdent ((← getLCtx).getUnusedName t.bindingName!))
             evalTactic (← `(tactic| intro $x:ident))
