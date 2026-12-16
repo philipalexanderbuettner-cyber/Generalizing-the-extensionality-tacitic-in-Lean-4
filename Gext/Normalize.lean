@@ -39,7 +39,8 @@ attribute [gext_rel] Set.subset_def Finset.subset_iff Pi.le_def
 def isRel (t : Expr) : Bool :=
   t.isAppOf ``LE.le || t.isAppOf ``HasSubset.Subset
 
-/-- Uses lemmas in `gext_rel` to expand `≤` and `⊆` in a goal. -/
+
+/-- Uses the `gext_rel` simp set to expand supported relations. -/
 def gextExpRel (target : TransformTarget) : TacticM Unit := do
   if (← getGoals).isEmpty then return
   let loc ← targetLoc target
@@ -47,13 +48,11 @@ def gextExpRel (target : TransformTarget) : TacticM Unit := do
     evalTactic (← `(tactic| simp only [gext_rel] $loc:location))
   catch _ => pure ()
 
-
-/-- Uses the `gext_rel` simp set to expand supported relations. -/
-def gextExpRel (target : TransformTarget) : TacticM Unit := do
+/-- Uses the `gext_norm`simp set to normalize equations at `target`. -/
+def gextNormalize (target : TransformTarget) : TacticM Unit := do
   if (← getGoals).isEmpty then return
   let loc ← targetLoc target
-  try
-    evalTactic (← `(tactic| simp only with gext_rel $loc:location))
+  try evalTactic (← `(tactic| simp only [gext_norm] $loc:location))
   catch _ => pure ()
 
 end Gext

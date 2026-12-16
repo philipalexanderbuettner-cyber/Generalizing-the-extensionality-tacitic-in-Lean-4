@@ -62,7 +62,6 @@ Normalizes `target` using `Gext.gextNormalize`.
 Then uses `Gext.transformTarget` to apply `ext_iff` lemmas.
 If something changed normalizes again.
 -/
-
 def gextAt (target : TransformTarget) : TacticM Unit := do
   gextNormalize target
   if (← getGoals).isEmpty then return
