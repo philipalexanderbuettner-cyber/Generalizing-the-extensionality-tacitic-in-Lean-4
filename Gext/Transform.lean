@@ -54,20 +54,35 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Bool 
     changed := true
   return changed
 
+def isGextGoal (t : Expr) : Bool :=
+  t.isEq || isRel t
+
 /--
 Normalizes `target` using `Gext.gextNormalize`.
 Then uses `Gext.transformTarget` to apply `ext_iff` lemmas.
 If something changed normalizes again.
 -/
+
 def gextAt (target : TransformTarget) : TacticM Unit := do
   gextNormalize target
   if (← getGoals).isEmpty then return
-  if ← transformTarget target then gextNormalize target
+  let some t ← targetExpr? target | return
+  if isRel t then
+    gextExpRel target
+    if (← getGoals).isEmpty then return
+    gextNormalize target
+  if (← getGoals).isEmpty then return
+  if ← transformTarget target then
+    gextNormalize target
 
-/-- Helper function to check if a conjunctions leaf is a equation. -/
-partial def hasEqLeaf (t : Expr) : Bool :=
-  if t.isAppOf ``And then hasEqLeaf t.appFn!.appArg! || hasEqLeaf t.appArg!
-  else t.isEq
+
+/-- Helper function to check if a conjunctions leaf is a equation or a relation. -/
+partial def hasGextLeaf (t : Expr) : Bool :=
+  if t.isAppOf ``And then
+    hasGextLeaf t.appFn!.appArg! ||
+    hasGextLeaf t.appArg!
+  else
+    isGextGoal t
 
 /--
 If a goal is a conjunction with an equality inside the conjunction is split
@@ -77,14 +92,22 @@ by `introVars` if its a `∀` statement.
 -/
 partial def gextGoal (pool : PatternPool) (top : Bool := true) : TacticM PatternPool := do
   if (← getGoals).isEmpty then return pool
-  let t ← withMainContext do instantiateMVars (← getMainTarget)
-  if t.isAppOf ``And && hasEqLeaf t then
-    splitAnd pool (gextGoal pool false)
-  else if top || t.isEq then
+  let t ← withMainContext do
+    instantiateMVars (← getMainTarget)
+  if t.isAppOf ``And && hasGextLeaf t then
+    return ← splitAnd pool (gextGoal pool false)
+  else if top || isGextGoal t then
     gextAt .goal
-    if t.isEq then introVars pool 8 else return pool
+    if (← getGoals).isEmpty then return pool
+    let newTarget ← withMainContext do
+      instantiateMVars (← getMainTarget)
+    if isGextGoal t || isGextGoal newTarget then
+      introVars pool 8
+    else
+      return pool
   else
     return pool
+
 
 /--
 Recieves all the hypotheses `hyps`that need to be processed, whether the `goal` is included
