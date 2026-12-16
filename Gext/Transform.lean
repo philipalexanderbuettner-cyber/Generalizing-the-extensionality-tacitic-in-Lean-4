@@ -62,6 +62,7 @@ Normalizes `target` using `Gext.gextNormalize`.
 Then uses `Gext.transformTarget` to apply `ext_iff` lemmas.
 If something changed normalizes again.
 -/
+
 def gextAt (target : TransformTarget) : TacticM Unit := do
   gextNormalize target
   if (← getGoals).isEmpty then return
@@ -91,6 +92,7 @@ partial def gextGoal (pool : PatternPool) (top : Bool := true) : TacticM Pattern
     if isGextGoal t then introVars pool 8 else return pool
   else
     return pool
+
 
 /--
 Recieves all the hypotheses `hyps`that need to be processed, whether the `goal` is included
