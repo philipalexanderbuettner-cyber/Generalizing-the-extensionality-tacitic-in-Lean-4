@@ -72,6 +72,14 @@ Then run `lake update` and `lake build`, and add `import Gext` to your file.
 - Conjunction goals that contain an equation, such as `P ∧ f = g`: the goal is split,
   and each equation is rewritten and its variables are introduced.
 
+- `gext` also supports inequalities `≤` and subsets `⊆` the inequality or subset is expanded in the following ways:
+  s ⊆ t is turned into (x)  x ∈ s → x ∈ t
+
+  f ≤ g is turned into (x) f x ≤ g x
+
+  this works on goals and hypotheses.
+
+
 
 ### Known limitations
 
