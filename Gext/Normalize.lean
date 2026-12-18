@@ -33,6 +33,20 @@ namespace Gext
 
 attribute [gext_norm] ne_eq not_forall not_exists not_and_or not_or not_not not_imp not_iff
 
+attribute [gext_rel] Set.subset_def Finset.subset_iff Pi.le_def
+
+/-- Is `t` a inclusion or inequality that gext can unfold. -/
+def isRel (t : Expr) : Bool :=
+  t.isAppOf ``LE.le || t.isAppOf ``HasSubset.Subset
+
+/-- Uses the `gext_rel` simp set to expand supported relations. -/
+def gextExpRel (target : TransformTarget) : TacticM Unit := do
+  if (← getGoals).isEmpty then return
+  let loc ← targetLoc target
+  try
+    evalTactic (← `(tactic| simp only [gext_rel] $loc:location))
+  catch _ => pure ()
+
 /-- Uses the `gext_norm`simp set to normalize equations at `target`. -/
 def gextNormalize (target : TransformTarget) : TacticM Unit := do
   if (← getGoals).isEmpty then return

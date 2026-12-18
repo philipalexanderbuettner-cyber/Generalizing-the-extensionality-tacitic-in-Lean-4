@@ -16,7 +16,7 @@ example (f g : Nat → Nat) (h : f ≠ g) :
   use x
 ```
 
-The `ext` tactic doesnt suffice for a proof like this as it only works on equations.
+The `ext` tactic doesn´t suffice for a proof like this as it only works on equations.
 In this example it could not recognize the equation nested in a negation.
 This projects goal is to achieve an automation of those steps using `gext`
 
@@ -39,8 +39,9 @@ Add the project as a dependency in your `lakefile.toml`:
 [[require]]
 name = "gext"
 git = "https://github.com/philipalexanderbuettner-cyber/Generalizing-the-extensionality-tacitic-in-Lean-4"
-rev = "v0.1.0"
+rev = "v4.35.0"
 ```
+
 Then run `lake update` and `lake build`, and add `import Gext` to your file.
 
 ## How to use `gext`
@@ -71,6 +72,14 @@ Then run `lake update` and `lake build`, and add `import Gext` to your file.
 
 - Conjunction goals that contain an equation, such as `P ∧ f = g`: the goal is split,
   and each equation is rewritten and its variables are introduced.
+
+- `gext` also supports inequalities `≤` and subsets `⊆` the inequality or subset is expanded in the following ways:
+  s ⊆ t is turned into `∀` x,  x ∈ s → x ∈ t
+
+  f ≤ g is turned into `∀` x, f x ≤ g x
+
+  this works on goals and hypotheses.
+
 
 
 ### Known limitations
