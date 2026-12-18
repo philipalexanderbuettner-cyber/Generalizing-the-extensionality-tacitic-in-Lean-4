@@ -54,7 +54,7 @@ def transformTarget (target : TransformTarget) (fuel : Nat := 8) : TacticM Bool 
     changed := true
   return changed
 
-/-- Helper: Equations and `isRel` relations are unpacked by `gext`. -/
+/-- Equations and `isRel`  are unpacked by `gext`. -/
 def isGextGoal (t : Expr) : Bool := t.isEq || isRel t
 
 /--

@@ -98,7 +98,7 @@ partial def introVars (pool : PatternPool) : Nat → TacticM PatternPool
               introVars ps fuel
             | [] =>
             let x ← withMainContext do
-              pure (mkIdent ((← getLCtx).getUnusedName t.bindingName!))
+              pure (mkIdent ((← getLCtx).getUnusedName t.bindingName!.eraseMacroScopes))
             evalTactic (← `(tactic| intro $x:ident))
             introVars [] fuel
       else if t.isAppOf ``And then

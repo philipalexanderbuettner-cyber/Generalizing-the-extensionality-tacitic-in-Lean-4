@@ -39,7 +39,6 @@ attribute [gext_rel] Set.subset_def Finset.subset_iff Pi.le_def
 def isRel (t : Expr) : Bool :=
   t.isAppOf ``LE.le || t.isAppOf ``HasSubset.Subset
 
-
 /-- Uses the `gext_rel` simp set to expand supported relations. -/
 def gextExpRel (target : TransformTarget) : TacticM Unit := do
   if (← getGoals).isEmpty then return
