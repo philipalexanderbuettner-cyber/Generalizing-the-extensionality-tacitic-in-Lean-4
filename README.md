@@ -16,7 +16,7 @@ example (f g : Nat → Nat) (h : f ≠ g) :
   use x
 ```
 
-The `ext` tactic doesnt suffice for a proof like this as it only works on equations.
+The `ext` tactic doesn´t suffice for a proof like this as it only works on equations.
 In this example it could not recognize the equation nested in a negation.
 This projects goal is to achieve an automation of those steps using `gext`
 
